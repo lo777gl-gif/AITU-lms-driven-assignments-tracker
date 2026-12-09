@@ -31,6 +31,7 @@ import { QuestCard } from './components/QuestCard';
 import { SkillsTree } from './components/SkillsTree';
 import { ActivityLogView } from './components/ActivityLogView';
 import { TimelineView } from './components/TimelineView';
+import { ArchiveView } from './components/ArchiveView';
 import { SyncModal } from './components/SyncModal';
 import { CustomQuestModal } from './components/CustomQuestModal';
 import { EditQuestModal } from './components/EditQuestModal';
@@ -199,8 +200,8 @@ export default function App() {
     }
   });
 
-  // Navigation Tabs: 'quests' | 'skills' | 'timeline' | 'log'
-  const [activeTab, setActiveTab] = useState<'quests' | 'skills' | 'timeline' | 'log'>('quests');
+  // Navigation Tabs: 'quests' | 'skills' | 'timeline' | 'archive' | 'log'
+  const [activeTab, setActiveTab] = useState<'quests' | 'skills' | 'timeline' | 'archive' | 'log'>('quests');
 
   // Configurable Penalties (per account)
   const [penalties, setPenalties] = useState<PenaltyRule[]>(() => {
@@ -675,7 +676,7 @@ export default function App() {
     setQuests((prevQuests) => {
       let hasChanges = false;
       const updated = prevQuests.map((q) => {
-        if (q.isRecurring && (q.isCompleted || q.isFailed)) {
+        if (q.isRecurring && !q.isArchived && (q.isCompleted || q.isFailed)) {
           const isDueForReset = q.nextScheduledDate
             ? now >= q.nextScheduledDate
             : todayDateStr !== q.lastCompletedDate;
@@ -1142,6 +1143,52 @@ export default function App() {
     }
   }, [editingQuest]);
 
+  // Move quest to/from archive
+  const handleToggleArchiveQuest = useCallback(
+    (questId: string) => {
+      const target = quests.find((q) => q.id === questId);
+      if (!target) return;
+
+      const nextArchived = !target.isArchived;
+
+      setQuests((prev) =>
+        prev.map((q) => {
+          if (q.id !== questId) return q;
+          return {
+            ...q,
+            isArchived: nextArchived,
+            archivedAt: nextArchived ? new Date().toISOString() : undefined,
+          };
+        })
+      );
+
+      setLogs((prevLogs) => [
+        {
+          id: `log-archive-${Date.now()}`,
+          timestamp: Date.now(),
+          type: nextArchived ? 'quest_archive' : 'quest_unarchive',
+          title: nextArchived
+            ? `В архиве: ${target.cleanTitle}`
+            : `Возвращено из архива: ${target.cleanTitle}`,
+          details: nextArchived
+            ? `Задание скрыто из основного списка (Курс: ${target.courseName})`
+            : `Задание снова активно в основном списке (Курс: ${target.courseName})`,
+          pointsChange: 0,
+        },
+        ...prevLogs,
+      ]);
+
+      triggerPointsToast(
+        0,
+        nextArchived
+          ? `«${target.cleanTitle}» перемещено в архив`
+          : `«${target.cleanTitle}» возвращено из архива`,
+        false
+      );
+    },
+    [quests, triggerPointsToast]
+  );
+
   // Skills management: Add, Edit, Delete
   const handleAddSkill = useCallback((newSkillData: Omit<Skill, 'id' | 'points'>) => {
     const newSkill: Skill = {
@@ -1445,18 +1492,31 @@ export default function App() {
     setProfile((prev) => ({ ...prev, lastSyncTimestamp: Date.now() }));
   };
 
-  // Extract unique course list
+  // Active (non-archived) and archived quests lists
+  const visibleQuests = useMemo(() => quests.filter((q) => !q.isArchived), [quests]);
+
+  const archivedQuests = useMemo(() => {
+    return quests
+      .filter((q) => Boolean(q.isArchived))
+      .sort((a, b) => {
+        const tsA = a.archivedAt ? Date.parse(a.archivedAt) : 0;
+        const tsB = b.archivedAt ? Date.parse(b.archivedAt) : 0;
+        return tsB - tsA;
+      });
+  }, [quests]);
+
+  // Extract unique course list from non-archived quests
   const uniqueCourses = useMemo(() => {
     const set = new Set<string>();
-    quests.forEach((q) => {
+    visibleQuests.forEach((q) => {
       if (q.courseName) set.add(q.courseName);
     });
     return Array.from(set);
-  }, [quests]);
+  }, [visibleQuests]);
 
   // Today's Agenda Quests (Досуг и задачи на сегодня: Сон до 23:00, Тренировка, Бег, Задание по SDP)
   const todayAgendaQuests = useMemo(() => {
-    return quests
+    return visibleQuests
       .filter((q) => isTaskScheduledForToday(q))
       .sort((a, b) => {
         const aIsClosed = Boolean(a.isCompleted || a.isFailed);
@@ -1466,11 +1526,11 @@ export default function App() {
         }
         return (a.deadlineTimestamp || 0) - (b.deadlineTimestamp || 0);
       });
-  }, [quests]);
+  }, [visibleQuests]);
 
-  // Filtered and sorted quests
+  // Filtered and sorted quests (excludes archived quests)
   const filteredQuests = useMemo(() => {
-    return quests
+    return visibleQuests
       .filter((q) => {
         if (filters.searchQuery) {
           const qText = `${q.cleanTitle} ${q.description} ${q.courseName} ${q.instructor}`.toLowerCase();
@@ -1521,7 +1581,7 @@ export default function App() {
         if (filters.sortBy === 'title') return a.cleanTitle.localeCompare(b.cleanTitle);
         return timeA - timeB;
       });
-  }, [quests, filters]);
+  }, [visibleQuests, filters]);
 
   return (
     <div className="min-h-screen flex flex-col font-sans transition-colors duration-200">
@@ -1544,6 +1604,7 @@ export default function App() {
         currentUsername={currentUsername}
         onOpenAccountModal={() => setIsAccountModalOpen(true)}
         onOpenPenaltyModal={() => setIsPenaltyModalOpen(true)}
+        archivedCount={archivedQuests.length}
       />
 
       {/* Main Content */}
@@ -1689,7 +1750,7 @@ export default function App() {
                         : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
                     }`}
                   >
-                    Все ({quests.length})
+                    Все ({visibleQuests.length})
                   </button>
 
                   <button
@@ -1735,7 +1796,7 @@ export default function App() {
                         : 'text-red-500 hover:text-red-400'
                     }`}
                   >
-                    Не выполнено {quests.some((q) => q.isFailed) && `(${quests.filter((q) => q.isFailed).length})`}
+                    Не выполнено {visibleQuests.some((q) => q.isFailed) && `(${visibleQuests.filter((q) => q.isFailed).length})`}
                   </button>
                 </div>
               </div>
@@ -1867,7 +1928,18 @@ export default function App() {
           />
         )}
 
-        {/* Tab 4: Activity Log */}
+        {/* Tab 4: Archive */}
+        {activeTab === 'archive' && (
+          <ArchiveView
+            archivedQuests={archivedQuests}
+            skills={skills}
+            onRestoreQuest={handleToggleArchiveQuest}
+            onOpenEditModal={(q) => setEditingQuest(q)}
+            onDeleteQuest={handleDeleteQuest}
+          />
+        )}
+
+        {/* Tab 5: Activity Log */}
         {activeTab === 'log' && (
           <ActivityLogView logs={logs} onClearLogs={() => setLogs([])} />
         )}
@@ -1923,6 +1995,7 @@ export default function App() {
         skills={skills}
         onSaveQuest={handleSaveEditedQuest}
         onDeleteQuest={handleDeleteQuest}
+        onToggleArchiveQuest={handleToggleArchiveQuest}
         weeklyTargetPoints={profile.weeklyTargetPoints || 200}
       />
 

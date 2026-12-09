@@ -55,6 +55,10 @@ export interface Quest {
   isFailed?: boolean;
   failedAt?: string;
   failedCount?: number;
+
+  // Archive tracking
+  isArchived?: boolean;
+  archivedAt?: string;
 }
 
 export interface UserAccount {
@@ -111,6 +115,8 @@ export interface ActivityLogItem {
     | 'quest_complete'
     | 'quest_uncomplete'
     | 'quest_fail'
+    | 'quest_archive'
+    | 'quest_unarchive'
     | 'penalty'
     | 'reset_progress'
     | 'points_spend'

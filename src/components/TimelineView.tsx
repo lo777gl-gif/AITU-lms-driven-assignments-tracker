@@ -11,12 +11,13 @@ interface TimelineViewProps {
 
 export const TimelineView: React.FC<TimelineViewProps> = ({ quests, skills, onSelectQuest }) => {
   const now = Date.now();
+  const visibleQuests = quests.filter((q) => !q.isArchived);
 
-  const urgentQuests = quests.filter((q) => !q.isCompleted && q.deadlineTimestamp >= now && q.deadlineTimestamp - now < 48 * 3600 * 1000);
-  const weekQuests = quests.filter((q) => !q.isCompleted && q.deadlineTimestamp >= now + 48 * 3600 * 1000 && q.deadlineTimestamp - now < 7 * 24 * 3600 * 1000);
-  const laterQuests = quests.filter((q) => !q.isCompleted && q.deadlineTimestamp >= now + 7 * 24 * 3600 * 1000);
-  const pastQuests = quests.filter((q) => !q.isCompleted && q.deadlineTimestamp < now);
-  const completedQuests = quests.filter((q) => q.isCompleted);
+  const urgentQuests = visibleQuests.filter((q) => !q.isCompleted && !q.isFailed && q.deadlineTimestamp >= now && q.deadlineTimestamp - now < 48 * 3600 * 1000);
+  const weekQuests = visibleQuests.filter((q) => !q.isCompleted && !q.isFailed && q.deadlineTimestamp >= now + 48 * 3600 * 1000 && q.deadlineTimestamp - now < 7 * 24 * 3600 * 1000);
+  const laterQuests = visibleQuests.filter((q) => !q.isCompleted && !q.isFailed && q.deadlineTimestamp >= now + 7 * 24 * 3600 * 1000);
+  const pastQuests = visibleQuests.filter((q) => !q.isCompleted && !q.isFailed && !q.isRecurring && q.deadlineTimestamp > 0 && q.deadlineTimestamp < now);
+  const completedQuests = visibleQuests.filter((q) => q.isCompleted);
 
   const renderQuestItem = (quest: Quest, isUrgent = false) => {
     const skill = skills.find((s) => s.id === quest.linkedSkillId);

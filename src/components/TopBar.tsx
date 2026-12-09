@@ -3,8 +3,8 @@ import { ThemeId } from '../types';
 import { RefreshCw, Volume2, VolumeX, Pencil, Sun, Moon, Coins, Settings, User, AlertTriangle } from 'lucide-react';
 
 interface TopBarProps {
-  activeTab: 'quests' | 'skills' | 'timeline' | 'log';
-  setActiveTab: (tab: 'quests' | 'skills' | 'timeline' | 'log') => void;
+  activeTab: 'quests' | 'skills' | 'timeline' | 'archive' | 'log';
+  setActiveTab: (tab: 'quests' | 'skills' | 'timeline' | 'archive' | 'log') => void;
   currentTheme: ThemeId;
   onToggleTheme: () => void;
   isSyncing: boolean;
@@ -17,6 +17,7 @@ interface TopBarProps {
   currentUsername: string;
   onOpenAccountModal: () => void;
   onOpenPenaltyModal: () => void;
+  archivedCount?: number;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -34,6 +35,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   currentUsername,
   onOpenAccountModal,
   onOpenPenaltyModal,
+  archivedCount = 0,
 }) => {
   return (
     <header
@@ -145,6 +147,28 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             Таймлайн
             {activeTab === 'timeline' && (
+              <span
+                className="absolute bottom-0 left-0 w-full h-0.5 rounded-full"
+                style={{ backgroundColor: 'var(--accent-primary)' }}
+              />
+            )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('archive')}
+            className={`transition-colors whitespace-nowrap py-1 relative flex items-center gap-1.5 ${
+              activeTab === 'archive'
+                ? 'text-[var(--accent-primary)] font-semibold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-main)]'
+            }`}
+          >
+            <span>Архив</span>
+            {archivedCount > 0 && (
+              <span className="text-[10px] font-mono px-1.5 py-0.5 leading-none rounded bg-[var(--bg-surface-hover)] border text-[var(--text-muted)]" style={{ borderColor: 'var(--border-subtle)' }}>
+                {archivedCount}
+              </span>
+            )}
+            {activeTab === 'archive' && (
               <span
                 className="absolute bottom-0 left-0 w-full h-0.5 rounded-full"
                 style={{ backgroundColor: 'var(--accent-primary)' }}
@@ -273,6 +297,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             }`}
           >
             Таймлайн
+          </button>
+          <button
+            onClick={() => setActiveTab('archive')}
+            className={`px-2 py-1 font-medium whitespace-nowrap ${
+              activeTab === 'archive' ? 'text-[var(--accent-primary)] font-bold' : 'text-[var(--text-muted)]'
+            }`}
+          >
+            Архив{archivedCount > 0 ? ` (${archivedCount})` : ''}
           </button>
           <button
             onClick={() => setActiveTab('log')}

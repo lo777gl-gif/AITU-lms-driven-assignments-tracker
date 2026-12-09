@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityLogItem } from '../types';
-import { Shield, CheckCircle2, RefreshCw, Trash2, Clock, Sparkles, Coins, ShoppingBag, Edit3, AlertTriangle, RotateCcw } from 'lucide-react';
+import { Shield, CheckCircle2, RefreshCw, Trash2, Clock, Sparkles, Coins, ShoppingBag, Edit3, AlertTriangle, RotateCcw, Archive, ArchiveRestore, XCircle } from 'lucide-react';
 
 interface ActivityLogViewProps {
   logs: ActivityLogItem[];
@@ -39,6 +39,12 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({ logs, onClearL
       case 'skill_create':
       case 'quest_create':
         return <Sparkles className="w-4 h-4 text-purple-500" />;
+      case 'quest_fail':
+        return <XCircle className="w-4 h-4 text-red-500" />;
+      case 'quest_archive':
+        return <Archive className="w-4 h-4 text-slate-400" />;
+      case 'quest_unarchive':
+        return <ArchiveRestore className="w-4 h-4 text-emerald-500" />;
       case 'sync':
         return <RefreshCw className="w-4 h-4 text-blue-500" />;
       default:

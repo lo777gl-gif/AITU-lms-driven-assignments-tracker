@@ -404,6 +404,11 @@ export function mergeQuestsWithLms(
         recurrenceTime: existing.recurrenceTime,
         isTodayAgenda: existing.isTodayAgenda,
         isPenalized: existing.isPenalized,
+        isFailed: existing.isFailed,
+        failedAt: existing.failedAt,
+        failedCount: existing.failedCount,
+        isArchived: existing.isArchived,
+        archivedAt: existing.archivedAt,
         // Schedule: if user manually edited the quest or if LMS provides fresh timestamp, update
         deadlineTimestamp: lmsQ.deadlineTimestamp || existing.deadlineTimestamp,
         localDeadline: lmsQ.localDeadline || existing.localDeadline,

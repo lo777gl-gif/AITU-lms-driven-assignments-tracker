@@ -194,7 +194,7 @@ export function getNextRecurringDeadline(
  * Проверяет, актуальна ли задача в плане на сегодня («Досуг дня / Задачи на сегодня»):
  */
 export function isTaskScheduledForToday(quest: Quest, nowTimestamp = Date.now()): boolean {
-  if (quest.isCompleted || quest.isFailed) return false;
+  if (quest.isCompleted || quest.isFailed || quest.isArchived) return false;
 
   const todayStr = getAstanaDateString(nowTimestamp);
 

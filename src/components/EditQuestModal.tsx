@@ -6,7 +6,7 @@ import {
   dateTimeLocalToTimestamp,
   formatToAstanaTime,
 } from '../utils/icsParser';
-import { Edit3, X, Trash2, Repeat, Calendar, Check } from 'lucide-react';
+import { Edit3, X, Trash2, Repeat, Calendar, Check, Archive, ArchiveRestore } from 'lucide-react';
 
 interface EditQuestModalProps {
   quest: Quest | null;
@@ -15,6 +15,7 @@ interface EditQuestModalProps {
   skills: Skill[];
   onSaveQuest: (updatedQuest: Quest) => void;
   onDeleteQuest: (questId: string) => void;
+  onToggleArchiveQuest?: (questId: string) => void;
   weeklyTargetPoints?: number;
 }
 
@@ -25,6 +26,7 @@ export const EditQuestModal: React.FC<EditQuestModalProps> = ({
   skills,
   onSaveQuest,
   onDeleteQuest,
+  onToggleArchiveQuest,
   weeklyTargetPoints = 200,
 }) => {
   const [title, setTitle] = useState('');
@@ -144,6 +146,33 @@ export const EditQuestModal: React.FC<EditQuestModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+          {quest.isArchived && (
+            <div
+              className="px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-2"
+              style={{
+                backgroundColor: 'rgba(100, 116, 139, 0.1)',
+                borderColor: 'var(--border-strong)',
+                color: 'var(--text-main)',
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <Archive className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <span>Задание сейчас находится в <strong>архиве</strong>.</span>
+              </span>
+              {onToggleArchiveQuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleArchiveQuest(quest.id);
+                    onClose();
+                  }}
+                  className="text-xs font-semibold text-[var(--accent-primary)] hover:underline shrink-0 cursor-pointer"
+                >
+                  Вернуть из архива
+                </button>
+              )}
+            </div>
+          )}
           {/* Title */}
           <div>
             <label className="block text-xs font-semibold text-[var(--text-main)] mb-1">
@@ -413,48 +442,77 @@ export const EditQuestModal: React.FC<EditQuestModalProps> = ({
 
           {/* Action buttons */}
           <div
-            className="pt-4 border-t flex items-center justify-between gap-3"
+            className="pt-4 border-t flex flex-wrap items-center justify-between gap-3"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
-            {/* Delete button */}
-            {showConfirmDelete ? (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-red-500 font-semibold">Удалить?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteQuest(quest.id);
-                    onClose();
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700"
-                >
-                  Да, удалить
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmDelete(false)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-muted)] border"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  Отмена
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowConfirmDelete(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Удалить задание</span>
-              </button>
-            )}
+            {/* Left group: Delete & Archive */}
+            <div className="flex flex-wrap items-center gap-2">
+              {showConfirmDelete ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-red-500 font-semibold">Удалить?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteQuest(quest.id);
+                      onClose();
+                    }}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 cursor-pointer"
+                  >
+                    Да, удалить
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmDelete(false)}
+                    className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--text-muted)] border cursor-pointer"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    Отмена
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmDelete(true)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-red-500 border border-red-500/30 hover:bg-red-500/10 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Удалить</span>
+                  </button>
+
+                  {onToggleArchiveQuest && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleArchiveQuest(quest.id);
+                        onClose();
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer text-[var(--text-main)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface-hover)]"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                      title={quest.isArchived ? 'Вернуть задание из архива в активный список' : 'Переместить задание в архив'}
+                    >
+                      {quest.isArchived ? (
+                        <>
+                          <ArchiveRestore className="w-4 h-4 text-[var(--accent-primary)]" />
+                          <span>Из архива</span>
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="w-4 h-4 text-[var(--text-muted)]" />
+                          <span>В архив</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] border"
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-main)] border cursor-pointer"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 Отмена
@@ -462,7 +520,7 @@ export const EditQuestModal: React.FC<EditQuestModalProps> = ({
 
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-white shadow-sm transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                 style={{ backgroundColor: 'var(--accent-primary)' }}
               >
                 <Check className="w-4 h-4" />
