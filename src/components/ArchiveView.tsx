@@ -13,6 +13,9 @@ import {
   Coins,
   CheckCircle2,
   XCircle,
+  CheckSquare,
+  Square,
+  X,
 } from 'lucide-react';
 
 interface ArchiveViewProps {
@@ -21,6 +24,7 @@ interface ArchiveViewProps {
   onRestoreQuest: (questId: string) => void;
   onOpenEditModal: (quest: Quest) => void;
   onDeleteQuest: (questId: string) => void;
+  onBulkDeleteQuests: (questIds: string[]) => void;
 }
 
 export const ArchiveView: React.FC<ArchiveViewProps> = ({
@@ -29,9 +33,13 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   onRestoreQuest,
   onOpenEditModal,
   onDeleteQuest,
+  onBulkDeleteQuests,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showConfirmBulkDelete, setShowConfirmBulkDelete] = useState(false);
 
   const filteredArchived = useMemo(() => {
     if (!searchQuery.trim()) return archivedQuests;
@@ -48,6 +56,42 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     return formatToAstanaTime(ts);
   };
 
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+    setShowConfirmBulkDelete(false);
+  };
+
+  const handleSelectAllFiltered = () => {
+    const filteredIds = filteredArchived.map((q) => q.id);
+    const allSelected =
+      filteredIds.length > 0 && filteredIds.every((id) => selectedIds.includes(id));
+
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+    setShowConfirmBulkDelete(false);
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedIds([]);
+    setShowConfirmBulkDelete(false);
+  };
+
+  const handleConfirmBulkDelete = () => {
+    if (selectedIds.length === 0) return;
+    onBulkDeleteQuests(selectedIds);
+    exitSelectionMode();
+  };
+
+  const allFilteredSelected =
+    filteredArchived.length > 0 &&
+    filteredArchived.every((q) => selectedIds.includes(q.id));
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -56,7 +100,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-main)] flex items-center gap-2">
             <Archive className="w-6 h-6 text-[var(--accent-primary)]" />
             <span>Архив заданий</span>
-            <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-lg border text-[var(--text-muted)]" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}>
+            <span
+              className="text-xs font-mono font-bold px-2 py-0.5 rounded-lg border text-[var(--text-muted)]"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+            >
               {archivedQuests.length}
             </span>
           </h2>
@@ -64,7 +111,107 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
             Отложенные и временно скрытые задания. Они не мешают основному списку и могут быть возвращены в любой момент.
           </p>
         </div>
+
+        {archivedQuests.length > 0 && (
+          <button
+            type="button"
+            onClick={() => (selectionMode ? exitSelectionMode() : setSelectionMode(true))}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+              selectionMode
+                ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                : 'text-[var(--text-main)] hover:border-[var(--accent-primary)]'
+            }`}
+            style={
+              !selectionMode
+                ? { backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }
+                : undefined
+            }
+          >
+            {selectionMode ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                <span>Завершить выбор</span>
+              </>
+            ) : (
+              <>
+                <CheckSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span>Массовое удаление</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
+
+      {/* Bulk action bar in Archive */}
+      {selectionMode && archivedQuests.length > 0 && (
+        <div
+          className="rounded-2xl border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--accent-primary)',
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="text-xs sm:text-sm font-bold text-[var(--text-main)] font-mono">
+              Выбрано: {selectedIds.length}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleSelectAllFiltered}
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold border text-[var(--text-main)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-hover)' }}
+            >
+              {allFilteredSelected ? 'Снять выделение' : `Выбрать все (${filteredArchived.length})`}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {showConfirmBulkDelete ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-red-500">
+                  Удалить {selectedIds.length} навсегда?
+                </span>
+                <button
+                  type="button"
+                  onClick={handleConfirmBulkDelete}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer"
+                >
+                  Да, удалить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmBulkDelete(false)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] border hover:text-[var(--text-main)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Отмена
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0}
+                  onClick={() => setShowConfirmBulkDelete(true)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Удалить выбранные ({selectedIds.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={exitSelectionMode}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--text-muted)] border hover:text-[var(--text-main)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Отмена
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Search bar when archive is not empty */}
       {archivedQuests.length > 0 && (
@@ -125,87 +272,112 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
             const recurrenceText = getRecurrenceDescription(quest);
             const linkedSkill = skills.find((s) => s.id === quest.linkedSkillId);
             const archivedDateText = formatArchivedDate(quest.archivedAt);
+            const isSelected = selectedIds.includes(quest.id);
 
             return (
               <div
                 key={quest.id}
-                className="rounded-xl border transition-all"
+                onClick={selectionMode ? () => toggleSelect(quest.id) : undefined}
+                className={`rounded-xl border transition-all ${
+                  selectionMode ? 'cursor-pointer select-none hover:border-[var(--accent-primary)]' : ''
+                } ${selectionMode && isSelected ? 'ring-1 ring-[var(--accent-primary)]' : ''}`}
                 style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
+                  backgroundColor:
+                    selectionMode && isSelected ? 'var(--bg-surface-hover)' : 'var(--bg-surface)',
+                  borderColor:
+                    selectionMode && isSelected ? 'var(--accent-primary)' : 'var(--border-subtle)',
                 }}
               >
                 <div className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                  {/* Left: Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 mb-1 text-xs">
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold leading-none"
-                        style={{
-                          backgroundColor: rankInfo.badgeBg,
-                          color: rankInfo.badgeText,
+                  {/* Left: Checkbox + Info */}
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    {selectionMode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelect(quest.id);
                         }}
+                        className="shrink-0 p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-primary)] cursor-pointer"
                       >
-                        {quest.difficulty}
-                      </span>
-
-                      <span className="font-medium text-[var(--accent-primary)] truncate max-w-[180px] sm:max-w-[260px]">
-                        {quest.courseName || 'Общее'}
-                      </span>
-
-                      {quest.isRecurring && recurrenceText && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border font-medium text-purple-600 dark:text-purple-400 border-purple-500/30 bg-purple-500/10">
-                          <Repeat className="w-2.5 h-2.5" />
-                          <span>{recurrenceText}</span>
-                        </span>
-                      )}
-
-                      {quest.isCompleted && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20">
-                          <CheckCircle2 className="w-2.5 h-2.5" />
-                          <span>Сдано</span>
-                        </span>
-                      )}
-
-                      {quest.isFailed && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-red-500 bg-red-500/10 border border-red-500/20">
-                          <XCircle className="w-2.5 h-2.5" />
-                          <span>Не выполнено</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="font-bold text-sm sm:text-base leading-snug truncate text-[var(--text-main)]">
-                      {quest.cleanTitle || quest.summary}
-                    </h3>
-
-                    {quest.description && (
-                      <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                        {quest.description}
-                      </p>
+                        {isSelected ? (
+                          <CheckSquare className="w-5 h-5 text-[var(--accent-primary)]" />
+                        ) : (
+                          <Square className="w-5 h-5 text-[var(--text-muted)]" />
+                        )}
+                      </button>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)] font-mono mt-1.5">
-                      {!quest.isRecurring && quest.localDeadline && (
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3 h-3" />
-                          <span>{quest.localDeadline}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1 text-xs">
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold leading-none"
+                          style={{
+                            backgroundColor: rankInfo.badgeBg,
+                            color: rankInfo.badgeText,
+                          }}
+                        >
+                          {quest.difficulty}
                         </span>
+
+                        <span className="font-medium text-[var(--accent-primary)] truncate max-w-[180px] sm:max-w-[260px]">
+                          {quest.courseName || 'Общее'}
+                        </span>
+
+                        {quest.isRecurring && recurrenceText && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono border font-medium text-purple-600 dark:text-purple-400 border-purple-500/30 bg-purple-500/10">
+                            <Repeat className="w-2.5 h-2.5" />
+                            <span>{recurrenceText}</span>
+                          </span>
+                        )}
+
+                        {quest.isCompleted && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            <span>Сдано</span>
+                          </span>
+                        )}
+
+                        {quest.isFailed && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold text-red-500 bg-red-500/10 border border-red-500/20">
+                            <XCircle className="w-2.5 h-2.5" />
+                            <span>Не выполнено</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="font-bold text-sm sm:text-base leading-snug truncate text-[var(--text-main)]">
+                        {quest.cleanTitle || quest.summary}
+                      </h3>
+
+                      {quest.description && (
+                        <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+                          {quest.description}
+                        </p>
                       )}
 
-                      {linkedSkill && (
-                        <>
-                          {!quest.isRecurring && quest.localDeadline && <span aria-hidden="true">·</span>}
-                          <span style={{ color: linkedSkill.color }}>{linkedSkill.name}</span>
-                        </>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)] font-mono mt-1.5">
+                        {!quest.isRecurring && quest.localDeadline && (
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            <span>{quest.localDeadline}</span>
+                          </span>
+                        )}
 
-                      {archivedDateText && (
-                        <>
-                          {((!quest.isRecurring && quest.localDeadline) || linkedSkill) && <span aria-hidden="true">·</span>}
-                          <span>В архиве с {archivedDateText}</span>
-                        </>
-                      )}
+                        {linkedSkill && (
+                          <>
+                            {!quest.isRecurring && quest.localDeadline && <span aria-hidden="true">·</span>}
+                            <span style={{ color: linkedSkill.color }}>{linkedSkill.name}</span>
+                          </>
+                        )}
+
+                        {archivedDateText && (
+                          <>
+                            {((!quest.isRecurring && quest.localDeadline) || linkedSkill) && <span aria-hidden="true">·</span>}
+                            <span>В архиве с {archivedDateText}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -223,58 +395,62 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                       <span>+{questPoints} б.</span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onRestoreQuest(quest.id)}
-                      title="Вернуть задание из архива в активный список"
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-all active:scale-95 shadow-sm cursor-pointer"
-                      style={{ backgroundColor: 'var(--accent-primary)' }}
-                    >
-                      <ArchiveRestore className="w-3.5 h-3.5" />
-                      <span>Вернуть</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenEditModal(quest)}
-                      title="Редактировать задание"
-                      className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
-                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                    </button>
-
-                    {confirmDeleteId === quest.id ? (
-                      <div className="flex items-center gap-1">
+                    {!selectionMode && (
+                      <>
                         <button
                           type="button"
-                          onClick={() => {
-                            onDeleteQuest(quest.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="px-2 py-1 rounded-lg text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer"
+                          onClick={() => onRestoreQuest(quest.id)}
+                          title="Вернуть задание из архива в активный список"
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white transition-all active:scale-95 shadow-sm cursor-pointer"
+                          style={{ backgroundColor: 'var(--accent-primary)' }}
                         >
-                          Да
+                          <ArchiveRestore className="w-3.5 h-3.5" />
+                          <span>Вернуть</span>
                         </button>
+
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-1.5 py-1 rounded-lg text-[10px] text-[var(--text-muted)] border hover:text-[var(--text-main)] cursor-pointer"
-                          style={{ borderColor: 'var(--border-subtle)' }}
+                          onClick={() => onOpenEditModal(quest)}
+                          title="Редактировать задание"
+                          className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                          style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
                         >
-                          ✕
+                          <Edit3 className="w-3.5 h-3.5" />
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(quest.id)}
-                        title="Удалить навсегда"
-                        className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-red-400 hover:border-red-400 transition-colors cursor-pointer"
-                        style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+
+                        {confirmDeleteId === quest.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteQuest(quest.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="px-2 py-1 rounded-lg text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer"
+                            >
+                              Да
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-1.5 py-1 rounded-lg text-[10px] text-[var(--text-muted)] border hover:text-[var(--text-main)] cursor-pointer"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(quest.id)}
+                            title="Удалить навсегда"
+                            className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-red-400 hover:border-red-400 transition-colors cursor-pointer"
+                            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

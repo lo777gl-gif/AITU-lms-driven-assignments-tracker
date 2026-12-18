@@ -14,6 +14,8 @@ import {
   AlertTriangle,
   XCircle,
   RotateCcw,
+  Square,
+  CheckSquare,
 } from 'lucide-react';
 
 interface QuestCardProps {
@@ -26,6 +28,9 @@ interface QuestCardProps {
   onApplyPenalty?: (quest: Quest) => void;
   onFailQuest: (questId: string) => void;
   onUnfailQuest?: (questId: string) => void;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (questId: string) => void;
 }
 
 export const QuestCard: React.FC<QuestCardProps> = ({
@@ -38,6 +43,9 @@ export const QuestCard: React.FC<QuestCardProps> = ({
   onApplyPenalty,
   onFailQuest,
   onUnfailQuest,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
 }) => {
   const [showConfirmDelete, setShowConfirmDelete] = useState(false);
 
@@ -48,8 +56,9 @@ export const QuestCard: React.FC<QuestCardProps> = ({
   const recurrenceText = getRecurrenceDescription(quest);
   const penaltyPoints = getQuestPenaltyPoints(quest);
 
-  // Border color based on status
+  // Border color based on status or selection
   const getBorderColor = () => {
+    if (selectionMode && isSelected) return 'var(--accent-primary)';
     if (quest.isFailed) return 'rgba(239, 68, 68, 0.4)';
     if (quest.isCompleted) return 'var(--border-subtle)';
     if (status === 'burning') return '#f59e0b';
@@ -58,6 +67,10 @@ export const QuestCard: React.FC<QuestCardProps> = ({
   };
 
   const handleToggleComplete = () => {
+    if (selectionMode && onToggleSelect) {
+      onToggleSelect(quest.id);
+      return;
+    }
     if (quest.isFailed) {
       if (onUnfailQuest) onUnfailQuest(quest.id);
       return;
@@ -71,28 +84,54 @@ export const QuestCard: React.FC<QuestCardProps> = ({
 
   return (
     <div
+      onClick={selectionMode && onToggleSelect ? () => onToggleSelect(quest.id) : undefined}
       className={`rounded-xl border transition-all ${
-        quest.isCompleted || quest.isFailed ? 'opacity-65' : ''
-      } ${status === 'burning' && !quest.isCompleted && !quest.isFailed ? 'burning-glow' : ''}`}
+        selectionMode ? 'cursor-pointer select-none hover:border-[var(--accent-primary)]' : ''
+      } ${
+        selectionMode && isSelected ? 'ring-1 ring-[var(--accent-primary)]' : ''
+      } ${
+        (quest.isCompleted || quest.isFailed) && !isSelected ? 'opacity-65' : ''
+      } ${status === 'burning' && !quest.isCompleted && !quest.isFailed && !selectionMode ? 'burning-glow' : ''}`}
       style={{
-        backgroundColor: quest.isFailed ? 'rgba(239, 68, 68, 0.03)' : 'var(--bg-surface)',
+        backgroundColor:
+          selectionMode && isSelected
+            ? 'var(--bg-surface-hover)'
+            : quest.isFailed
+            ? 'rgba(239, 68, 68, 0.03)'
+            : 'var(--bg-surface)',
         borderColor: getBorderColor(),
       }}
     >
       <div className="p-3.5 sm:p-4 flex items-center justify-between gap-3 sm:gap-4">
-        {/* Left: Status Toggle */}
+        {/* Left: Status Toggle or Bulk Select Checkbox */}
         <button
-          onClick={handleToggleComplete}
+          type="button"
+          onClick={(e) => {
+            if (selectionMode) {
+              e.stopPropagation();
+            }
+            handleToggleComplete();
+          }}
           title={
-            quest.isFailed
+            selectionMode
+              ? isSelected
+                ? 'Снять выделение'
+                : 'Выбрать задание'
+              : quest.isFailed
               ? 'Нажмите, чтобы вернуть задание в работу'
               : quest.isCompleted
               ? 'Снять отметку о выполнении'
               : 'Отметить как выполненное'
           }
-          className="shrink-0 p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-transform active:scale-90 focus:outline-none"
+          className="shrink-0 p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--accent-primary)] transition-transform active:scale-90 focus:outline-none cursor-pointer"
         >
-          {quest.isFailed ? (
+          {selectionMode ? (
+            isSelected ? (
+              <CheckSquare className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--accent-primary)]" />
+            ) : (
+              <Square className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--text-muted)] hover:text-[var(--accent-primary)]" />
+            )
+          ) : quest.isFailed ? (
             <XCircle className="w-5 h-5 sm:w-6 sm:h-6 text-red-500 fill-red-500/20" />
           ) : quest.isCompleted ? (
             <CheckCircle2 className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 fill-emerald-500/20" />
@@ -294,42 +333,45 @@ export const QuestCard: React.FC<QuestCardProps> = ({
             <span>+{questPoints} б.</span>
           </div>
 
-          {/* Edit Button */}
-          <button
-            onClick={() => onOpenEditModal(quest)}
-            title="Редактировать задание"
-            className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent-primary)] transition-colors"
-            style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-          </button>
+          {/* Edit & Delete Buttons (hidden in bulk selection mode to avoid accidental actions) */}
+          {!selectionMode && (
+            <>
+              <button
+                onClick={() => onOpenEditModal(quest)}
+                title="Редактировать задание"
+                className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-[var(--text-main)] hover:border-[var(--accent-primary)] transition-colors"
+                style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+              </button>
 
-          {/* Delete Button */}
-          {showConfirmDelete ? (
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => onDeleteQuest(quest.id)}
-                className="px-2 py-1 rounded-lg text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 transition-colors"
-              >
-                Да
-              </button>
-              <button
-                onClick={() => setShowConfirmDelete(false)}
-                className="px-1.5 py-1 rounded-lg text-[10px] text-[var(--text-muted)] border hover:text-[var(--text-main)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                ✕
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => setShowConfirmDelete(true)}
-              title="Удалить задание"
-              className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-red-400 hover:border-red-400 transition-colors"
-              style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+              {showConfirmDelete ? (
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => onDeleteQuest(quest.id)}
+                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-white bg-red-600 hover:bg-red-700 transition-colors"
+                  >
+                    Да
+                  </button>
+                  <button
+                    onClick={() => setShowConfirmDelete(false)}
+                    className="px-1.5 py-1 rounded-lg text-[10px] text-[var(--text-muted)] border hover:text-[var(--text-main)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setShowConfirmDelete(true)}
+                  title="Удалить задание"
+                  className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-red-400 hover:border-red-400 transition-colors"
+                  style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface)' }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

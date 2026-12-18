@@ -53,6 +53,9 @@ import {
   Moon,
   Clock,
   Circle,
+  CheckSquare,
+  Trash2,
+  X,
 } from 'lucide-react';
 
 const STORAGE_KEYS = {
@@ -228,6 +231,11 @@ export default function App() {
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [editingQuest, setEditingQuest] = useState<Quest | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  // Bulk Selection / Deletion state for quests list
+  const [isBulkSelectMode, setIsBulkSelectMode] = useState(false);
+  const [selectedQuestIds, setSelectedQuestIds] = useState<string[]>([]);
+  const [showConfirmBulkDelete, setShowConfirmBulkDelete] = useState(false);
 
   // Floating notification toast for Points change (+/-)
   const [pointsToast, setPointsToast] = useState<{ id: number; text: string; points: number; isDeduction?: boolean } | null>(null);
@@ -1143,6 +1151,51 @@ export default function App() {
     }
   }, [editingQuest]);
 
+  // Bulk delete multiple quests at once
+  const handleBulkDeleteQuests = useCallback(
+    (questIds: string[]) => {
+      if (!questIds || questIds.length === 0) return;
+      const idSet = new Set(questIds);
+      const targets = quests.filter((q) => idSet.has(q.id));
+      if (targets.length === 0) return;
+
+      const count = targets.length;
+      const previewTitles = targets
+        .slice(0, 3)
+        .map((q) => q.cleanTitle || q.summary)
+        .join(', ');
+      const detailsText =
+        count > 3 ? `${previewTitles} и ещё ${count - 3}` : previewTitles;
+
+      setQuests((prev) => prev.filter((q) => !idSet.has(q.id)));
+
+      setDeletedQuestIds((prev) => {
+        const merged = new Set([...prev, ...questIds]);
+        return Array.from(merged);
+      });
+
+      setLogs((prevLogs) => [
+        {
+          id: `log-bulk-del-${Date.now()}`,
+          timestamp: Date.now(),
+          type: 'quest_delete',
+          title: `Массовое удаление заданий (${count} шт.)`,
+          details: detailsText,
+          pointsChange: 0,
+        },
+        ...prevLogs,
+      ]);
+
+      if (editingQuest && idSet.has(editingQuest.id)) {
+        setEditingQuest(null);
+      }
+
+      soundEffects.playSpendChime();
+      triggerPointsToast(0, `Удалено заданий: ${count}`, true);
+    },
+    [quests, editingQuest, triggerPointsToast]
+  );
+
   // Move quest to/from archive
   const handleToggleArchiveQuest = useCallback(
     (questId: string) => {
@@ -1583,6 +1636,36 @@ export default function App() {
       });
   }, [visibleQuests, filters]);
 
+  const handleToggleSelectQuest = useCallback((questId: string) => {
+    setSelectedQuestIds((prev) =>
+      prev.includes(questId) ? prev.filter((id) => id !== questId) : [...prev, questId]
+    );
+    setShowConfirmBulkDelete(false);
+  }, []);
+
+  const exitBulkSelectMode = useCallback(() => {
+    setIsBulkSelectMode(false);
+    setSelectedQuestIds([]);
+    setShowConfirmBulkDelete(false);
+  }, []);
+
+  const handleSelectAllFilteredQuests = useCallback(() => {
+    const filteredIds = filteredQuests.map((q) => q.id);
+    const allSelected =
+      filteredIds.length > 0 && filteredIds.every((id) => selectedQuestIds.includes(id));
+
+    if (allSelected) {
+      setSelectedQuestIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setSelectedQuestIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+    setShowConfirmBulkDelete(false);
+  }, [filteredQuests, selectedQuestIds]);
+
+  const allFilteredQuestsSelected =
+    filteredQuests.length > 0 &&
+    filteredQuests.every((q) => selectedQuestIds.includes(q.id));
+
   return (
     <div className="min-h-screen flex flex-col font-sans transition-colors duration-200">
       {/* Top Bar with 2 themes & Points balance & Account switcher & Penalties */}
@@ -1838,7 +1921,7 @@ export default function App() {
                   </select>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <ArrowUpDown className="w-3.5 h-3.5 text-[var(--text-muted)]" />
                   <span className="text-[var(--text-muted)] font-medium">Сортировка:</span>
                   <select
@@ -1852,9 +1935,117 @@ export default function App() {
                     <option value="points_desc">По награде (максимум баллов)</option>
                     <option value="title">По названию (А-Я)</option>
                   </select>
+
+                  {visibleQuests.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => (isBulkSelectMode ? exitBulkSelectMode() : setIsBulkSelectMode(true))}
+                      title="Выбрать несколько квестов для удаления"
+                      className={`ml-1 flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                        isBulkSelectMode
+                          ? 'bg-[var(--accent-primary)] text-white border-[var(--accent-primary)]'
+                          : 'text-[var(--text-main)] hover:border-red-400 hover:text-red-500'
+                      }`}
+                      style={
+                        !isBulkSelectMode
+                          ? { borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-hover)' }
+                          : undefined
+                      }
+                    >
+                      {isBulkSelectMode ? (
+                        <>
+                          <X className="w-3.5 h-3.5" />
+                          <span>Завершить выбор</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckSquare className="w-3.5 h-3.5" />
+                          <span>Массовое удаление</span>
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
+
+            {/* Bulk Selection Action Bar */}
+            {isBulkSelectMode && visibleQuests.length > 0 && (
+              <div
+                className="rounded-2xl border p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--accent-primary)',
+                }}
+              >
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs sm:text-sm font-bold text-[var(--text-main)] font-mono">
+                    Выбрано квестов: {selectedQuestIds.length}
+                  </span>
+
+                  {filteredQuests.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSelectAllFilteredQuests}
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold border text-[var(--text-main)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-hover)' }}
+                    >
+                      {allFilteredQuestsSelected
+                        ? 'Снять выделение'
+                        : `Выбрать все (${filteredQuests.length})`}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {showConfirmBulkDelete ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-red-500">
+                        Удалить {selectedQuestIds.length} квестов?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleBulkDeleteQuests(selectedQuestIds);
+                          exitBulkSelectMode();
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer"
+                      >
+                        Да, удалить
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmBulkDelete(false)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-muted)] border hover:text-[var(--text-main)] cursor-pointer"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={selectedQuestIds.length === 0}
+                        onClick={() => setShowConfirmBulkDelete(true)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Удалить выбранные ({selectedQuestIds.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={exitBulkSelectMode}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--text-muted)] border hover:text-[var(--text-main)] cursor-pointer"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        Отмена
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Quests Grid - Always open, minimal info */}
             {filteredQuests.length === 0 ? (
@@ -1898,6 +2089,9 @@ export default function App() {
                     onApplyPenalty={handleQuestPenalty}
                     onFailQuest={handleFailQuest}
                     onUnfailQuest={handleUnfailQuest}
+                    selectionMode={isBulkSelectMode}
+                    isSelected={selectedQuestIds.includes(quest.id)}
+                    onToggleSelect={handleToggleSelectQuest}
                   />
                 ))}
               </div>
@@ -1936,6 +2130,7 @@ export default function App() {
             onRestoreQuest={handleToggleArchiveQuest}
             onOpenEditModal={(q) => setEditingQuest(q)}
             onDeleteQuest={handleDeleteQuest}
+            onBulkDeleteQuests={handleBulkDeleteQuests}
           />
         )}
 
