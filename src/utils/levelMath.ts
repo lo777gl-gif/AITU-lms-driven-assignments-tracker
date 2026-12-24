@@ -288,20 +288,11 @@ export function getRecurrenceDescription(quest: Quest): string {
 }
 
 /**
- * Рассчитывает штраф согласно правилам дисциплины:
- * - Сон после 23:00: -10 баллов
- * - Пропуск утренней тренировки или бега: -5 баллов
- * - Срыв дедлайна по университетскому заданию: -20 баллов
+ * Рассчитывает штраф за просроченное задание:
+ * штраф равен количеству баллов, начисляемых за выполнение этого задания.
  */
 export function getQuestPenaltyPoints(quest: Quest): number {
-  const text = `${quest.cleanTitle} ${quest.courseName} ${quest.description}`.toLowerCase();
-  if (text.includes('сон') || text.includes('23:00')) {
-    return 10;
-  }
-  if (text.includes('тренировк') || text.includes('бег') || text.includes('спорт')) {
-    return 5;
-  }
-  return 20; // Университетские задания
+  return quest.points || QUEST_RANKS[quest.difficulty]?.points || 5;
 }
 
 /**

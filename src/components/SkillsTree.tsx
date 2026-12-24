@@ -106,6 +106,29 @@ export const SkillsTree: React.FC<SkillsTreeProps> = ({
       </div>
 
       {/* Skills Grid */}
+      {skills.length === 0 ? (
+        <div
+          className="rounded-2xl border p-12 text-center"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <Layers className="w-10 h-10 mx-auto text-[var(--text-muted)] opacity-50 mb-3" />
+          <h3 className="font-bold text-base text-[var(--text-main)]">Навыков пока нет</h3>
+          <p className="text-xs text-[var(--text-muted)] max-w-sm mx-auto mt-1">
+            Создайте навык вручную или добавьте задания. Навыки автоматически удаляются, когда исчезает их последнее связанное задание.
+          </p>
+          <button
+            onClick={handleOpenAdd}
+            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white shadow-sm"
+            style={{ backgroundColor: 'var(--accent-primary)' }}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Создать навык</span>
+          </button>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {skills.map((skill) => {
           const linkedQuests = quests.filter((q) => q.linkedSkillId === skill.id);
@@ -155,15 +178,13 @@ export const SkillsTree: React.FC<SkillsTreeProps> = ({
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                     </button>
-                    {skills.length > 1 && (
-                      <button
-                        onClick={() => setSkillToDelete(skill.id)}
-                        className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 transition-colors"
-                        title="Удалить навык"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      onClick={() => setSkillToDelete(skill.id)}
+                      className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                      title="Удалить навык"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
@@ -244,6 +265,7 @@ export const SkillsTree: React.FC<SkillsTreeProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Modal: Add or Edit Skill */}
       {(isAddModalOpen || editingSkill) && (

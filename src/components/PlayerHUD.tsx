@@ -21,7 +21,6 @@ interface PlayerHUDProps {
   onOpenSpendModal: () => void;
   onOpenAccountModal: () => void;
   onOpenResetModal: () => void;
-  onOpenPenaltyModal: () => void;
   onOpenSettingsModal?: () => void;
 }
 
@@ -33,7 +32,6 @@ export const PlayerHUD: React.FC<PlayerHUDProps> = ({
   onOpenSpendModal,
   onOpenAccountModal,
   onOpenResetModal,
-  onOpenPenaltyModal,
   onOpenSettingsModal,
 }) => {
   const [isEditingName, setIsEditingName] = useState(false);
@@ -185,18 +183,7 @@ export const PlayerHUD: React.FC<PlayerHUDProps> = ({
         <div
           className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-start lg:justify-end border-t lg:border-t-0 pt-4 lg:pt-0 shrink-0"
         >
-          {/* Penalty trigger */}
-            <button
-              onClick={onOpenPenaltyModal}
-              title="Выписать штраф (сон после 23:00, пропуск тренировки/бега, срыв дедлайна)"
-              className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all active:scale-95 text-red-500 border-red-500/40 hover:bg-red-500/10 cursor-pointer"
-              style={{ backgroundColor: 'var(--bg-surface)' }}
-            >
-              <AlertTriangle className="w-4 h-4 text-red-500" />
-              <span>Штрафы</span>
-            </button>
-
-            {/* Spend Points */}
+          {/* Spend Points */}
             <button
               onClick={onOpenSpendModal}
               title="Списать накопленные баллы на награды и отдых"

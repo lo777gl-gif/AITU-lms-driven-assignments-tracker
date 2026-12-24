@@ -285,7 +285,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
           }}
         >
           <span className="text-emerald-500 font-bold shrink-0">🛡️ Безопасное сохранение:</span>
-          <span>Все ваши созданные задания, привычки, установленные штрафы и заработанный прогресс надежно сохраняются.</span>
+          <span>Все ваши созданные задания, привычки и заработанный прогресс надежно сохраняются.</span>
         </div>
 
         {/* Tab 1: Weekly Points Balancing Configuration */}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ThemeId } from '../types';
-import { RefreshCw, Volume2, VolumeX, Pencil, Sun, Moon, Coins, Settings, User, AlertTriangle } from 'lucide-react';
+import { RefreshCw, Volume2, VolumeX, Pencil, Sun, Moon, Settings, User } from 'lucide-react';
 
 interface TopBarProps {
   activeTab: 'quests' | 'skills' | 'timeline' | 'archive' | 'log';
@@ -12,11 +12,8 @@ interface TopBarProps {
   onOpenSyncModal: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
-  points: number;
-  onOpenSpendModal: () => void;
   currentUsername: string;
   onOpenAccountModal: () => void;
-  onOpenPenaltyModal: () => void;
   archivedCount?: number;
 }
 
@@ -30,11 +27,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSyncModal,
   soundEnabled,
   onToggleSound,
-  points,
-  onOpenSpendModal,
   currentUsername,
   onOpenAccountModal,
-  onOpenPenaltyModal,
   archivedCount = 0,
 }) => {
   return (
@@ -68,36 +62,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <span>Балловая система</span>
               </div>
             </div>
-          </button>
-
-          {/* Quick Points Badge & Spend trigger */}
-          <button
-            onClick={onOpenSpendModal}
-            title="Списать баллы на вознаграждения"
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs font-bold transition-all hover:border-amber-400"
-            style={{
-              backgroundColor: 'rgba(245, 158, 11, 0.08)',
-              borderColor: 'rgba(245, 158, 11, 0.3)',
-              color: '#d97706',
-            }}
-          >
-            <Coins className="w-3.5 h-3.5" />
-            <span>{points} б.</span>
-            <span className="text-[10px] text-[var(--text-muted)] font-normal ml-0.5 underline">Списать</span>
-          </button>
-
-          {/* Quick Penalty Modal trigger */}
-          <button
-            onClick={onOpenPenaltyModal}
-            title="Применить штраф за нарушение режима сна, тренировки или срыв дедлайна"
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs font-bold transition-all text-red-500 hover:bg-red-500/10 active:scale-95"
-            style={{
-              backgroundColor: 'rgba(239, 68, 68, 0.08)',
-              borderColor: 'rgba(239, 68, 68, 0.3)',
-            }}
-          >
-            <AlertTriangle className="w-3.5 h-3.5" />
-            <span>Штрафы</span>
           </button>
         </div>
 
@@ -313,24 +277,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             }`}
           >
             Журнал
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={onOpenPenaltyModal}
-            className="flex items-center gap-1 font-mono font-bold text-red-500 text-xs px-2 py-0.5 rounded border border-red-500/30"
-          >
-            <AlertTriangle className="w-3 h-3" />
-            <span>Штрафы</span>
-          </button>
-
-          <button
-            onClick={onOpenSpendModal}
-            className="flex items-center gap-1 font-mono font-bold text-amber-500 text-xs px-2 py-0.5 rounded border border-amber-500/30"
-          >
-            <Coins className="w-3 h-3" />
-            <span>{points} б.</span>
           </button>
         </div>
       </div>

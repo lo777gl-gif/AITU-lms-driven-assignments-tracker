@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ThemeId,
   Quest,
@@ -8,7 +8,6 @@ import {
   FilterOptions,
   QuestRank,
   UserAccount,
-  PenaltyRule,
 } from './types';
 import { DEFAULT_MOODLE_URL, DEFAULT_ICS_DATA, getInitialQuests } from './data/defaultCalendar';
 import { INITIAL_SKILLS } from './data/defaultSkills';
@@ -22,7 +21,6 @@ import {
   getRecurrenceDescription,
   getAstanaDateString,
   getQuestPenaltyPoints,
-  DEFAULT_PENALTY_RULES,
   getRankPointsForTarget,
 } from './utils/levelMath';
 import { TopBar } from './components/TopBar';
@@ -38,7 +36,6 @@ import { EditQuestModal } from './components/EditQuestModal';
 import { SpendPointsModal } from './components/SpendPointsModal';
 import { AccountModal } from './components/AccountModal';
 import { ResetProgressModal } from './components/ResetProgressModal';
-import { PenaltyModal } from './components/PenaltyModal';
 import {
   Search,
   Flame,
@@ -64,6 +61,9 @@ const STORAGE_KEYS = {
   ACTIVE_USER: 'questlog_active_user_v1',
   AUTH_TOKEN: 'questlog_auth_token_v1',
 };
+
+// Auto-delete completed non-recurring, non-archived quests after 1 week (7 days)
+const COMPLETED_AUTO_DELETE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const getAccountStorageKey = (username: string, key: string) => {
   const safeUser = (username || 'student').trim().toLowerCase();
@@ -206,21 +206,6 @@ export default function App() {
   // Navigation Tabs: 'quests' | 'skills' | 'timeline' | 'archive' | 'log'
   const [activeTab, setActiveTab] = useState<'quests' | 'skills' | 'timeline' | 'archive' | 'log'>('quests');
 
-  // Configurable Penalties (per account)
-  const [penalties, setPenalties] = useState<PenaltyRule[]>(() => {
-    const active = localStorage.getItem(STORAGE_KEYS.ACTIVE_USER) || 'Студент';
-    try {
-      const saved = localStorage.getItem(getAccountStorageKey(active, 'penalties'));
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-      return DEFAULT_PENALTY_RULES;
-    } catch {
-      return DEFAULT_PENALTY_RULES;
-    }
-  });
-
   // Modals state
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [syncModalInitialTab, setSyncModalInitialTab] = useState<'balance' | 'url' | 'file' | 'paste'>('balance');
@@ -228,7 +213,6 @@ export default function App() {
   const [isSpendModalOpen, setIsSpendModalOpen] = useState(false);
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [isResetProgressModalOpen, setIsResetProgressModalOpen] = useState(false);
-  const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [editingQuest, setEditingQuest] = useState<Quest | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -296,9 +280,41 @@ export default function App() {
     localStorage.setItem(getAccountStorageKey(currentUsername, 'logs'), JSON.stringify(logs));
   }, [currentUsername, logs]);
 
+  const skillsRef = useRef<Skill[]>(skills);
   useEffect(() => {
-    localStorage.setItem(getAccountStorageKey(currentUsername, 'penalties'), JSON.stringify(penalties));
-  }, [currentUsername, penalties]);
+    skillsRef.current = skills;
+  }, [skills]);
+
+  // Auto-remove skills that have lost their last linked quest
+  const pruneOrphanSkills = useCallback(
+    (remainingQuests: Quest[], candidateSkillIds: Iterable<string>) => {
+      const uniqueIds = Array.from(new Set(Array.from(candidateSkillIds).filter(Boolean)));
+      if (uniqueIds.length === 0) return;
+
+      const orphanedIds = uniqueIds.filter(
+        (skillId) => !remainingQuests.some((q) => q.linkedSkillId === skillId)
+      );
+      if (orphanedIds.length === 0) return;
+
+      const orphanSet = new Set(orphanedIds);
+      const removedSkills = skillsRef.current.filter((s) => orphanSet.has(s.id));
+      if (removedSkills.length === 0) return;
+
+      setSkills((prev) => prev.filter((s) => !orphanSet.has(s.id)));
+      setLogs((prevLogs) => [
+        ...removedSkills.map((sk, idx) => ({
+          id: `log-sk-auto-del-${Date.now()}-${idx}`,
+          timestamp: Date.now(),
+          type: 'skill_delete' as const,
+          title: `Автоудален навык: ${sk.name}`,
+          details: 'Удалено последнее связанное задание',
+          pointsChange: 0,
+        })),
+        ...prevLogs,
+      ]);
+    },
+    []
+  );
 
   // Toggle Dark / Light theme
   const handleToggleTheme = () => {
@@ -708,11 +724,48 @@ export default function App() {
     });
   }, []);
 
+  const [cleanupTick, setCleanupTick] = useState(0);
+
   useEffect(() => {
     checkRecurringRollovers();
-    const interval = setInterval(checkRecurringRollovers, 30000);
+    const interval = setInterval(() => {
+      checkRecurringRollovers();
+      setCleanupTick((t) => t + 1);
+    }, 30000);
     return () => clearInterval(interval);
   }, [checkRecurringRollovers]);
+
+  // Auto-delete completed non-recurring, non-archived quests 1 week after completion
+  useEffect(() => {
+    const now = Date.now();
+    const expired = quests.filter((q) => {
+      if (q.isRecurring || q.isArchived || !q.isCompleted || !q.completedAt) return false;
+      const completedMs = Date.parse(q.completedAt);
+      return !Number.isNaN(completedMs) && now - completedMs >= COMPLETED_AUTO_DELETE_MS;
+    });
+
+    if (expired.length === 0) return;
+
+    const expiredIds = expired.map((q) => q.id);
+    const expiredIdSet = new Set(expiredIds);
+    const remaining = quests.filter((q) => !expiredIdSet.has(q.id));
+    const removedSkillIds = expired.map((q) => q.linkedSkillId).filter(Boolean);
+
+    setQuests(remaining);
+    setDeletedQuestIds((prev) => Array.from(new Set([...prev, ...expiredIds])));
+    setLogs((prevLogs) => [
+      {
+        id: `log-auto-del-${now}`,
+        timestamp: now,
+        type: 'quest_delete',
+        title: `Автоудаление выполненных заданий (${expired.length} шт.)`,
+        details: 'Прошла 1 неделя после выполнения',
+        pointsChange: 0,
+      },
+      ...prevLogs,
+    ]);
+    pruneOrphanSkills(remaining, removedSkillIds);
+  }, [quests, cleanupTick, pruneOrphanSkills]);
 
   // Helper: Client-side password hashing (Web Crypto API) for offline & Vercel resilience
   const hashPasswordClient = async (password: string): Promise<string> => {
@@ -769,7 +822,6 @@ export default function App() {
       const dSaved = localStorage.getItem(getAccountStorageKey(cleanNick, 'deleted_ids'));
       const lSaved = localStorage.getItem(getAccountStorageKey(cleanNick, 'logs'));
       const mSaved = localStorage.getItem(getAccountStorageKey(cleanNick, 'moodle_url'));
-      const penSaved = localStorage.getItem(getAccountStorageKey(cleanNick, 'penalties'));
 
       setProfile(pSaved ? JSON.parse(pSaved) : { ...DEFAULT_PROFILE, name: cleanNick });
       setSkills(sSaved ? JSON.parse(sSaved) : INITIAL_SKILLS);
@@ -777,7 +829,6 @@ export default function App() {
       setDeletedQuestIds(dSaved ? JSON.parse(dSaved) : []);
       setLogs(lSaved ? JSON.parse(lSaved) : []);
       setMoodleUrl(mSaved || '');
-      setPenalties(penSaved ? JSON.parse(penSaved) : DEFAULT_PENALTY_RULES);
     } catch {
       // fallback
     }
@@ -811,55 +862,6 @@ export default function App() {
     fetchCloudAccounts();
   }, [fetchCloudAccounts]);
 
-  // Pull latest cloud data for active user if session token exists
-  useEffect(() => {
-    const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-    if (!token || !currentUsername) return;
-
-    fetchSafeJson(`/api/auth/user?username=${encodeURIComponent(currentUsername)}&token=${encodeURIComponent(token)}`)
-      .then((resData) => {
-        if (resData && resData.ok && resData.data?.data) {
-          const d = resData.data.data;
-          if (d.profile) setProfile(d.profile);
-          if (Array.isArray(d.quests)) setQuests(d.quests);
-          if (Array.isArray(d.skills)) setSkills(d.skills);
-          if (Array.isArray(d.penalties)) setPenalties(d.penalties);
-          if (Array.isArray(d.deletedQuestIds)) setDeletedQuestIds(d.deletedQuestIds);
-          if (Array.isArray(d.logs)) setLogs(d.logs);
-          if (d.moodleUrl !== undefined) setMoodleUrl(d.moodleUrl);
-        }
-      })
-      .catch(() => {});
-  }, [currentUsername]);
-
-  // Debounced cloud synchronization across devices
-  useEffect(() => {
-    const token = localStorage.getItem(STORAGE_KEYS.AUTH_TOKEN);
-    if (!token || !currentUsername) return;
-
-    const timer = setTimeout(() => {
-      fetchSafeJson('/api/auth/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: currentUsername,
-          token,
-          data: {
-            profile,
-            skills,
-            quests,
-            penalties,
-            deletedQuestIds,
-            logs,
-            moodleUrl,
-          },
-        }),
-      }).catch(() => {});
-    }, 1500);
-
-    return () => clearTimeout(timer);
-  }, [currentUsername, profile, skills, quests, penalties, deletedQuestIds, logs, moodleUrl]);
-
   // Account switching and creation helpers with password authentication
   const handleSelectAccount = useCallback(
     async (username: string, password?: string): Promise<{ success: boolean; error?: string }> => {
@@ -873,7 +875,6 @@ export default function App() {
       localStorage.setItem(getAccountStorageKey(currentUsername, 'deleted_ids'), JSON.stringify(deletedQuestIds));
       localStorage.setItem(getAccountStorageKey(currentUsername, 'logs'), JSON.stringify(logs));
       localStorage.setItem(getAccountStorageKey(currentUsername, 'moodle_url'), moodleUrl);
-      localStorage.setItem(getAccountStorageKey(currentUsername, 'penalties'), JSON.stringify(penalties));
 
       const enteredHash = await hashPasswordClient(password || '');
 
@@ -912,7 +913,6 @@ export default function App() {
           if (d.profile) setProfile(d.profile);
           if (Array.isArray(d.quests)) setQuests(d.quests);
           if (Array.isArray(d.skills)) setSkills(d.skills);
-          if (Array.isArray(d.penalties)) setPenalties(d.penalties);
           if (Array.isArray(d.deletedQuestIds)) setDeletedQuestIds(d.deletedQuestIds);
           if (Array.isArray(d.logs)) setLogs(d.logs);
           if (d.moodleUrl !== undefined) setMoodleUrl(d.moodleUrl);
@@ -962,7 +962,7 @@ export default function App() {
       triggerPointsToast(0, `Вход выполнен! Аккаунт «${cleanNick}» активен`, false);
       return { success: true };
     },
-    [accounts, currentUsername, profile, skills, quests, deletedQuestIds, logs, moodleUrl, penalties, triggerPointsToast, loadLocalAccountData]
+    [accounts, currentUsername, profile, skills, quests, deletedQuestIds, logs, moodleUrl, triggerPointsToast, loadLocalAccountData]
   );
 
   const handleCreateAccount = useCallback(
@@ -977,7 +977,6 @@ export default function App() {
       localStorage.setItem(getAccountStorageKey(currentUsername, 'deleted_ids'), JSON.stringify(deletedQuestIds));
       localStorage.setItem(getAccountStorageKey(currentUsername, 'logs'), JSON.stringify(logs));
       localStorage.setItem(getAccountStorageKey(currentUsername, 'moodle_url'), moodleUrl);
-      localStorage.setItem(getAccountStorageKey(currentUsername, 'penalties'), JSON.stringify(penalties));
 
       const newProfile: UserProfile = {
         ...DEFAULT_PROFILE,
@@ -1009,7 +1008,6 @@ export default function App() {
             profile: newProfile,
             skills: newSkills,
             quests: newQuests,
-            penalties: DEFAULT_PENALTY_RULES,
             deletedQuestIds: [],
             logs: newLogs,
             moodleUrl: '',
@@ -1056,7 +1054,6 @@ export default function App() {
       setDeletedQuestIds([]);
       setLogs(newLogs);
       setMoodleUrl('');
-      setPenalties(DEFAULT_PENALTY_RULES);
 
       // Persist locally
       localStorage.setItem(getAccountStorageKey(cleanNick, 'profile'), JSON.stringify(newProfile));
@@ -1065,14 +1062,13 @@ export default function App() {
       localStorage.setItem(getAccountStorageKey(cleanNick, 'deleted_ids'), JSON.stringify([]));
       localStorage.setItem(getAccountStorageKey(cleanNick, 'logs'), JSON.stringify(newLogs));
       localStorage.setItem(getAccountStorageKey(cleanNick, 'moodle_url'), '');
-      localStorage.setItem(getAccountStorageKey(cleanNick, 'penalties'), JSON.stringify(DEFAULT_PENALTY_RULES));
       localStorage.setItem(getAccountStorageKey(cleanNick, 'pwd_hash'), clientHash);
       localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, cleanNick);
 
       triggerPointsToast(0, isCloudSuccess ? `Аккаунт «${cleanNick}» создан и синхронизирован!` : `Аккаунт «${cleanNick}» успешно создан!`, false);
       return { success: true };
     },
-    [accounts, currentUsername, profile, skills, quests, deletedQuestIds, logs, moodleUrl, penalties, triggerPointsToast]
+    [accounts, currentUsername, profile, skills, quests, deletedQuestIds, logs, moodleUrl, triggerPointsToast]
   );
 
   const handleDeleteAccount = useCallback(
@@ -1086,7 +1082,6 @@ export default function App() {
       localStorage.removeItem(getAccountStorageKey(cleanNick, 'deleted_ids'));
       localStorage.removeItem(getAccountStorageKey(cleanNick, 'logs'));
       localStorage.removeItem(getAccountStorageKey(cleanNick, 'moodle_url'));
-      localStorage.removeItem(getAccountStorageKey(cleanNick, 'penalties'));
       localStorage.removeItem(getAccountStorageKey(cleanNick, 'pwd_hash'));
 
       try {
@@ -1108,26 +1103,40 @@ export default function App() {
   );
 
   // Save edited quest (modifies all parameters: title, deadline, course, points, difficulty, recurring)
-  const handleSaveEditedQuest = useCallback((updatedQuest: Quest) => {
-    setQuests((prev) => prev.map((q) => (q.id === updatedQuest.id ? updatedQuest : q)));
+  const handleSaveEditedQuest = useCallback(
+    (updatedQuest: Quest) => {
+      const prevQuest = quests.find((q) => q.id === updatedQuest.id);
+      const remaining = quests.map((q) => (q.id === updatedQuest.id ? updatedQuest : q));
 
-    setLogs((prevLogs) => [
-      {
-        id: `log-edit-${Date.now()}`,
-        timestamp: Date.now(),
-        type: 'quest_edit',
-        title: `Изменено: ${updatedQuest.cleanTitle}`,
-        details: `Дедлайн: ${updatedQuest.localDeadline}, Награда: ${updatedQuest.points} б.`,
-        pointsChange: 0,
-      },
-      ...prevLogs,
-    ]);
-  }, []);
+      setQuests(remaining);
+
+      setLogs((prevLogs) => [
+        {
+          id: `log-edit-${Date.now()}`,
+          timestamp: Date.now(),
+          type: 'quest_edit',
+          title: `Изменено: ${updatedQuest.cleanTitle}`,
+          details: `Дедлайн: ${updatedQuest.localDeadline}, Награда: ${updatedQuest.points} б.`,
+          pointsChange: 0,
+        },
+        ...prevLogs,
+      ]);
+
+      if (prevQuest?.linkedSkillId && prevQuest.linkedSkillId !== updatedQuest.linkedSkillId) {
+        pruneOrphanSkills(remaining, [prevQuest.linkedSkillId]);
+      }
+    },
+    [quests, pruneOrphanSkills]
+  );
 
   // Delete a quest
-  const handleDeleteQuest = useCallback((questId: string) => {
-    setQuests((prev) => {
-      const target = prev.find((q) => q.id === questId);
+  const handleDeleteQuest = useCallback(
+    (questId: string) => {
+      const target = quests.find((q) => q.id === questId);
+      const remaining = quests.filter((q) => q.id !== questId);
+
+      setQuests(remaining);
+
       if (target) {
         setLogs((prevLogs) => [
           {
@@ -1140,16 +1149,20 @@ export default function App() {
           },
           ...prevLogs,
         ]);
+
+        if (target.linkedSkillId) {
+          pruneOrphanSkills(remaining, [target.linkedSkillId]);
+        }
       }
-      return prev.filter((q) => q.id !== questId);
-    });
 
-    setDeletedQuestIds((prev) => (prev.includes(questId) ? prev : [...prev, questId]));
+      setDeletedQuestIds((prev) => (prev.includes(questId) ? prev : [...prev, questId]));
 
-    if (editingQuest?.id === questId) {
-      setEditingQuest(null);
-    }
-  }, [editingQuest]);
+      if (editingQuest?.id === questId) {
+        setEditingQuest(null);
+      }
+    },
+    [quests, editingQuest, pruneOrphanSkills]
+  );
 
   // Bulk delete multiple quests at once
   const handleBulkDeleteQuests = useCallback(
@@ -1159,6 +1172,7 @@ export default function App() {
       const targets = quests.filter((q) => idSet.has(q.id));
       if (targets.length === 0) return;
 
+      const remaining = quests.filter((q) => !idSet.has(q.id));
       const count = targets.length;
       const previewTitles = targets
         .slice(0, 3)
@@ -1167,7 +1181,7 @@ export default function App() {
       const detailsText =
         count > 3 ? `${previewTitles} и ещё ${count - 3}` : previewTitles;
 
-      setQuests((prev) => prev.filter((q) => !idSet.has(q.id)));
+      setQuests(remaining);
 
       setDeletedQuestIds((prev) => {
         const merged = new Set([...prev, ...questIds]);
@@ -1186,6 +1200,9 @@ export default function App() {
         ...prevLogs,
       ]);
 
+      const removedSkillIds = targets.map((t) => t.linkedSkillId).filter(Boolean);
+      pruneOrphanSkills(remaining, removedSkillIds);
+
       if (editingQuest && idSet.has(editingQuest.id)) {
         setEditingQuest(null);
       }
@@ -1193,7 +1210,7 @@ export default function App() {
       soundEffects.playSpendChime();
       triggerPointsToast(0, `Удалено заданий: ${count}`, true);
     },
-    [quests, editingQuest, triggerPointsToast]
+    [quests, editingQuest, triggerPointsToast, pruneOrphanSkills]
   );
 
   // Move quest to/from archive
@@ -1315,81 +1332,6 @@ export default function App() {
       ...prev,
     ]);
   }, []);
-
-  // Add custom penalty rule
-  const handleAddPenalty = useCallback((newRuleData: Omit<PenaltyRule, 'id'>) => {
-    const newRule: PenaltyRule = {
-      ...newRuleData,
-      id: `penalty-custom-${Date.now()}`,
-    };
-    setPenalties((prev) => [...prev, newRule]);
-    setLogs((prev) => [
-      {
-        id: `log-pen-create-${Date.now()}`,
-        timestamp: Date.now(),
-        type: 'penalty_create',
-        title: `Создано правило штрафа: ${newRule.title}`,
-        details: `Списание: -${newRule.points} б. ${newRule.description || ''}`,
-        pointsChange: 0,
-      },
-      ...prev,
-    ]);
-    triggerPointsToast(0, `Штраф «${newRule.title}» добавлен`, false);
-  }, [triggerPointsToast]);
-
-  // Edit penalty rule
-  const handleEditPenalty = useCallback((updatedRule: PenaltyRule) => {
-    setPenalties((prev) => prev.map((p) => (p.id === updatedRule.id ? updatedRule : p)));
-    setLogs((prev) => [
-      {
-        id: `log-pen-edit-${Date.now()}`,
-        timestamp: Date.now(),
-        type: 'penalty_edit',
-        title: `Изменен штраф: ${updatedRule.title}`,
-        details: `Новое списание: -${updatedRule.points} б.`,
-        pointsChange: 0,
-      },
-      ...prev,
-    ]);
-    triggerPointsToast(0, `Штраф «${updatedRule.title}» обновлен`, false);
-  }, [triggerPointsToast]);
-
-  // Delete penalty rule
-  const handleDeletePenalty = useCallback((ruleId: string) => {
-    setPenalties((prev) => {
-      const target = prev.find((p) => p.id === ruleId);
-      if (target) {
-        setLogs((prevLogs) => [
-          {
-            id: `log-pen-del-${Date.now()}`,
-            timestamp: Date.now(),
-            type: 'penalty_delete',
-            title: `Удален штраф: ${target.title}`,
-            pointsChange: 0,
-          },
-          ...prevLogs,
-        ]);
-      }
-      return prev.filter((p) => p.id !== ruleId);
-    });
-  }, []);
-
-  // Reset penalties to default 4 rules
-  const handleResetPenaltiesToDefault = useCallback(() => {
-    setPenalties(DEFAULT_PENALTY_RULES);
-    setLogs((prev) => [
-      {
-        id: `log-pen-reset-${Date.now()}`,
-        timestamp: Date.now(),
-        type: 'penalty_edit',
-        title: 'Восстановлены стандартные штрафы',
-        details: 'Установлены 4 базовых правила дисциплины',
-        pointsChange: 0,
-      },
-      ...prev,
-    ]);
-    triggerPointsToast(0, 'Стандартные штрафы восстановлены', false);
-  }, [triggerPointsToast]);
 
   // Update weekly balancing target points (200, 400, 600, 1000, 5000, 10000)
   const handleUpdateWeeklyTarget = useCallback((newTarget: number) => {
@@ -1668,7 +1610,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans transition-colors duration-200">
-      {/* Top Bar with 2 themes & Points balance & Account switcher & Penalties */}
+      {/* Top Bar with 2 themes & Account switcher */}
       <TopBar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -1682,11 +1624,8 @@ export default function App() {
         }}
         soundEnabled={profile.soundEnabled}
         onToggleSound={() => setProfile((p) => ({ ...p, soundEnabled: !p.soundEnabled }))}
-        points={profile.points}
-        onOpenSpendModal={() => setIsSpendModalOpen(true)}
         currentUsername={currentUsername}
         onOpenAccountModal={() => setIsAccountModalOpen(true)}
-        onOpenPenaltyModal={() => setIsPenaltyModalOpen(true)}
         archivedCount={archivedQuests.length}
       />
 
@@ -1700,7 +1639,6 @@ export default function App() {
           onOpenSpendModal={() => setIsSpendModalOpen(true)}
           onOpenAccountModal={() => setIsAccountModalOpen(true)}
           onOpenResetModal={() => setIsResetProgressModalOpen(true)}
-          onOpenPenaltyModal={() => setIsPenaltyModalOpen(true)}
           onOpenSettingsModal={() => {
             setSyncModalInitialTab('balance');
             setIsSyncModalOpen(true);
@@ -2218,18 +2156,6 @@ export default function App() {
         onClose={() => setIsResetProgressModalOpen(false)}
         currentPoints={profile.points}
         onConfirmReset={handleResetProgress}
-      />
-
-      <PenaltyModal
-        isOpen={isPenaltyModalOpen}
-        onClose={() => setIsPenaltyModalOpen(false)}
-        currentPoints={profile.points}
-        penalties={penalties}
-        onApplyPenalty={handleApplyPenalty}
-        onAddPenalty={handleAddPenalty}
-        onEditPenalty={handleEditPenalty}
-        onDeletePenalty={handleDeletePenalty}
-        onResetPenaltiesToDefault={handleResetPenaltiesToDefault}
       />
     </div>
   );
