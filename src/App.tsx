@@ -1417,8 +1417,9 @@ export default function App() {
       };
     }
 
-    const parsedLms = parseMoodleIcs(icsText, existingMap, deletedSet);
-    const merged = mergeQuestsWithLms(quests, parsedLms, deletedSet);
+    const currentTarget = profile.weeklyTargetPoints || 200;
+    const parsedLms = parseMoodleIcs(icsText, existingMap, deletedSet, currentTarget);
+    const merged = mergeQuestsWithLms(quests, parsedLms, deletedSet, currentTarget);
     setQuests(merged);
     setProfile((prev) => ({ ...prev, lastSyncTimestamp: Date.now() }));
 
@@ -1458,8 +1459,9 @@ export default function App() {
     });
 
     const deletedSet = new Set<string>(deletedQuestIds);
-    const parsedLms = parseMoodleIcs(text, existingMap, deletedSet);
-    const merged = mergeQuestsWithLms(quests, parsedLms, deletedSet);
+    const currentTarget = profile.weeklyTargetPoints || 200;
+    const parsedLms = parseMoodleIcs(text, existingMap, deletedSet, currentTarget);
+    const merged = mergeQuestsWithLms(quests, parsedLms, deletedSet, currentTarget);
     setQuests(merged);
     setProfile((prev) => ({ ...prev, lastSyncTimestamp: Date.now() }));
 
@@ -1482,7 +1484,11 @@ export default function App() {
   const handleResetToDefault = () => {
     setDeletedQuestIds([]);
     setMoodleUrl(DEFAULT_MOODLE_URL);
-    const initial = getInitialQuests();
+    const currentTarget = profile.weeklyTargetPoints || 200;
+    const initial = getInitialQuests().map((q) => {
+      const scaled = getRankPointsForTarget(q.difficulty || 'B', currentTarget);
+      return { ...q, points: scaled, baseExp: scaled };
+    });
     setQuests(initial);
     setProfile((prev) => ({ ...prev, lastSyncTimestamp: Date.now() }));
   };
@@ -1853,7 +1859,7 @@ export default function App() {
                     <option value="all">Все ранги (S-F)</option>
                     {RANK_LIST.map((r) => (
                       <option key={r} value={r}>
-                        Ранг {r} (+{QUEST_RANKS[r]?.points || 5} б.)
+                        Ранг {r} (+{getRankPointsForTarget(r, profile.weeklyTargetPoints || 200)} б.)
                       </option>
                     ))}
                   </select>

@@ -1,5 +1,5 @@
 import { Quest, QuestStatus, QuestRank } from '../types';
-import { QUEST_RANKS } from './levelMath';
+import { QUEST_RANKS, getRankPointsForTarget } from './levelMath';
 
 /**
  * Parses iCalendar date format (e.g. 20261024T185900Z or 20261024T185900)
@@ -215,7 +215,8 @@ export function determineDefaultRank(summary: string): QuestRank {
 export function parseMoodleIcs(
   icsContent: string,
   existingQuestsMap: Record<string, Quest> = {},
-  deletedIdsSet: Set<string> = new Set()
+  deletedIdsSet: Set<string> = new Set(),
+  weeklyTargetPoints: number = 200
 ): Quest[] {
   const unfolded = unfoldIcs(icsContent);
   const lines = unfolded.split(/\r?\n/);
@@ -271,9 +272,19 @@ export function parseMoodleIcs(
       const finalDescription = existing?.description !== undefined ? existing.description : description;
       const deadlineTimestamp = existing?.deadlineTimestamp || rawDeadlineTimestamp;
 
-      // Configurable rank (S, A, B, C, D, E, F) and points
+      // Configurable rank (S, A, B, C, D, E, F) and points scaled to weekly target
       const rank: QuestRank = existing?.difficulty || determineDefaultRank(summary);
-      const points = existing?.points || QUEST_RANKS[rank]?.points || 40;
+      const scaledRankPoints = getRankPointsForTarget(rank, weeklyTargetPoints);
+      const isUnscaledImport =
+        Boolean(existing) &&
+        !existing.isCustom &&
+        !existing.isCompleted &&
+        weeklyTargetPoints !== 200 &&
+        existing.points === QUEST_RANKS[rank]?.points;
+      const points =
+        existing && !isUnscaledImport
+          ? existing.points || scaledRankPoints
+          : scaledRankPoints;
 
       const linkedSkillId = existing?.linkedSkillId || matchSkillForCourse(courseName);
 
@@ -346,7 +357,8 @@ export function getQuestStatus(quest: Quest): QuestStatus {
 export function mergeQuestsWithLms(
   existingQuests: Quest[],
   lmsQuests: Quest[],
-  deletedIdsSet: Set<string> = new Set()
+  deletedIdsSet: Set<string> = new Set(),
+  weeklyTargetPoints: number = 200
 ): Quest[] {
   // Exclude any task that user previously deleted
   const filteredExisting = existingQuests.filter((q) => !deletedIdsSet.has(q.id));
@@ -392,9 +404,21 @@ export function mergeQuestsWithLms(
         nextScheduledDate: existing.nextScheduledDate,
         completedCount: existing.completedCount || 0,
         linkedSkillId: existing.linkedSkillId !== undefined ? existing.linkedSkillId : lmsQ.linkedSkillId,
-        points: existing.points || lmsQ.points,
-        baseExp: existing.baseExp || lmsQ.baseExp,
         difficulty: existing.difficulty || lmsQ.difficulty,
+        points:
+          !existing.isCustom &&
+          !existing.isCompleted &&
+          weeklyTargetPoints !== 200 &&
+          existing.points === QUEST_RANKS[existing.difficulty || lmsQ.difficulty]?.points
+            ? lmsQ.points
+            : existing.points || lmsQ.points,
+        baseExp:
+          !existing.isCustom &&
+          !existing.isCompleted &&
+          weeklyTargetPoints !== 200 &&
+          existing.points === QUEST_RANKS[existing.difficulty || lmsQ.difficulty]?.points
+            ? lmsQ.baseExp
+            : existing.baseExp || lmsQ.baseExp,
         isCustom: existing.isCustom,
         isRecurring: existing.isRecurring,
         recurrenceType: existing.recurrenceType,
